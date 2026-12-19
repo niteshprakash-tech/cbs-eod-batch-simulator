@@ -7,7 +7,7 @@ Target completion: 2026-12-21
 - [x] Step runner: run steps in order, record each in the checkpoint table, skip finished steps on restart
 - [x] Daily interest accrual step (with tests)
 - [x] GitHub Actions CI: PostgreSQL service container, run pytest
-- [ ] Dormancy marking step (with tests)
+- [x] Dormancy marking step (with tests)
 - [x] Standing-instruction sweep step, including insufficient-funds handling (with tests)
 - [ ] EOD/BOD date roll with a holiday calendar (with tests)
 - [ ] Crash tests: stop the run part-way, restart it, and compare the result with an uninterrupted run

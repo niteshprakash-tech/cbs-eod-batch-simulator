@@ -116,7 +116,25 @@ def accrue_interest(conn: psycopg.Connection, business_date: date) -> int:
     ).rowcount
 
 
+def mark_dormant(conn: psycopg.Connection, business_date: date) -> int:
+    """Mark accounts with no customer transaction for over two years.
+
+    Only last_customer_txn_on counts. Sweeps are posted by the system and do not
+    move it, so in this model an instruction alone does not keep an account
+    active. Only ACTIVE accounts are touched, so a repeat finds nothing to do.
+    """
+    return conn.execute(
+        """
+        UPDATE accounts SET status = 'DORMANT'
+        WHERE status = 'ACTIVE'
+          AND last_customer_txn_on < (%s::date - interval '2 years')::date
+        """,
+        (business_date,),
+    ).rowcount
+
+
 STEPS = [
     Step("standing_instructions", sweep_standing_instructions),
     Step("interest_accrual", accrue_interest),
+    Step("dormancy", mark_dormant),
 ]
