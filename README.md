@@ -8,7 +8,8 @@ restarted safely, without posting anything twice.
 
 Planned steps, in run order:
 
-1. Standing-instruction sweeps
+1. Standing-instruction sweeps (done) - an instruction that cannot be paid is
+   recorded with its reason and does not stop the run
 2. Daily interest accrual (done) - after the sweeps, so interest is earned on
    the day's closing balance
 3. Dormancy marking

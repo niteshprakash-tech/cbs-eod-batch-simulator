@@ -60,6 +60,19 @@ CREATE TABLE standing_instructions (
 CREATE INDEX standing_instructions_due_idx
     ON standing_instructions (next_run_date) WHERE active;
 
+-- What happened to each due instruction. One row per due date, so an instruction
+-- can be tried only once for a month, whether it was paid or not.
+CREATE TABLE si_executions (
+    si_id         bigint NOT NULL REFERENCES standing_instructions,
+    due_date      date NOT NULL,
+    business_date date NOT NULL,
+    amount        numeric(15, 2) NOT NULL,
+    outcome       text NOT NULL CHECK (outcome IN
+                      ('PAID', 'INSUFFICIENT_FUNDS', 'PAYER_NOT_ACTIVE', 'PAYEE_CLOSED')),
+    PRIMARY KEY (si_id, due_date),
+    CHECK (business_date >= due_date)
+);
+
 -- The restart point: one row per step per business date.
 CREATE TABLE eod_checkpoints (
     business_date  date NOT NULL,

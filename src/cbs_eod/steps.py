@@ -1,11 +1,94 @@
 """The EOD steps, in run order."""
 
 from datetime import date
+from decimal import Decimal
 
 import psycopg
 
 from cbs_eod.calendar import next_business_day
 from cbs_eod.runner import Step
+
+
+def sweep_standing_instructions(conn: psycopg.Connection, business_date: date) -> int:
+    """Try every instruction that is due, once, and move it to next month.
+
+    "Due" includes earlier dates: an instruction that falls on a closed day is
+    run at the next EOD. They go one at a time in si_id order, because a credit
+    from one can fund the next.
+
+    A failed instruction is recorded with its reason and not retried until next
+    month. It does not stop the run: one customer's empty account is a normal
+    outcome, not a batch error.
+    """
+    due = conn.execute(
+        """
+        SELECT si_id, from_account, to_account, amount, next_run_date
+        FROM standing_instructions
+        WHERE active AND next_run_date <= %s
+        ORDER BY si_id
+        FOR UPDATE
+        """,
+        (business_date,),
+    ).fetchall()
+
+    for si_id, payer, payee, amount, due_date in due:
+        outcome = _sweep_outcome(conn, payer, payee, amount)
+        if outcome == "PAID":
+            reference = f"SI-{si_id}-{due_date:%Y%m%d}"
+            _post(conn, payer, business_date, "D", amount, f"SI to {payee}", reference)
+            _post(conn, payee, business_date, "C", amount, f"SI from {payer}", reference)
+        conn.execute(
+            "INSERT INTO si_executions (si_id, due_date, business_date, amount, outcome)"
+            " VALUES (%s, %s, %s, %s, %s)",
+            (si_id, due_date, business_date, amount, outcome),
+        )
+        # Counted from the due date, not from today, so a weekend does not
+        # shift the day. Days stop at 28, so every month has one.
+        conn.execute(
+            "UPDATE standing_instructions"
+            " SET next_run_date = (next_run_date + interval '1 month')::date WHERE si_id = %s",
+            (si_id,),
+        )
+    return len(due)
+
+
+def _sweep_outcome(conn: psycopg.Connection, payer: int, payee: int, amount: Decimal) -> str:
+    """Lock both accounts and decide whether the transfer can go through."""
+    rows = conn.execute(
+        "SELECT account_no, status, balance FROM accounts"
+        " WHERE account_no IN (%s, %s) ORDER BY account_no FOR UPDATE",
+        (payer, payee),
+    ).fetchall()
+    accounts = {account_no: (status, balance) for account_no, status, balance in rows}
+    payer_status, payer_balance = accounts[payer]
+    if payer_status != "ACTIVE":
+        return "PAYER_NOT_ACTIVE"
+    if accounts[payee][0] == "CLOSED":  # a dormant account may still receive money
+        return "PAYEE_CLOSED"
+    if payer_balance < amount:
+        return "INSUFFICIENT_FUNDS"
+    return "PAID"
+
+
+def _post(
+    conn: psycopg.Connection,
+    account_no: int,
+    value_date: date,
+    direction: str,
+    amount: Decimal,
+    narration: str,
+    reference: str,
+) -> None:
+    """Write one leg of a transfer and move the balance with it."""
+    conn.execute(
+        "INSERT INTO transactions (account_no, value_date, direction, amount, initiated_by,"
+        " narration, reference) VALUES (%s, %s, %s, %s, 'SYSTEM', %s, %s)",
+        (account_no, value_date, direction, amount, narration, f"{reference}-{direction}"),
+    )
+    conn.execute(
+        "UPDATE accounts SET balance = balance + %s WHERE account_no = %s",
+        (amount if direction == "C" else -amount, account_no),
+    )
 
 
 def accrue_interest(conn: psycopg.Connection, business_date: date) -> int:
@@ -34,5 +117,6 @@ def accrue_interest(conn: psycopg.Connection, business_date: date) -> int:
 
 
 STEPS = [
+    Step("standing_instructions", sweep_standing_instructions),
     Step("interest_accrual", accrue_interest),
 ]
