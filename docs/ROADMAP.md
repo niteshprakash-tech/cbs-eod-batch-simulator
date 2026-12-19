@@ -10,6 +10,6 @@ Target completion: 2026-12-21
 - [x] Dormancy marking step (with tests)
 - [x] Standing-instruction sweep step, including insufficient-funds handling (with tests)
 - [x] EOD/BOD date roll with a holiday calendar (with tests)
-- [ ] Crash tests: stop the run part-way, restart it, and compare the result with an uninterrupted run
+- [x] Crash tests: stop the run part-way, restart it, and compare the result with an uninterrupted run
 - [ ] CLI: `cbs-eod load`, `run`, `status`, with a run summary
 - [ ] README: summary, quick start, sample output, layout, tests, why I built it

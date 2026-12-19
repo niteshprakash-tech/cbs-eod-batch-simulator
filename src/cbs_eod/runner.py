@@ -53,8 +53,20 @@ class EodAlreadyRunning(Exception):
     """Another session holds the EOD lock."""
 
 
-def run_eod(conn: psycopg.Connection, steps: Sequence[Step]) -> RunResult:
-    """Run, or restart, the EOD for the current business date."""
+class WrongBusinessDate(Exception):
+    """The bank is not on the date the caller asked to close."""
+
+
+def run_eod(
+    conn: psycopg.Connection, steps: Sequence[Step], close_date: date | None = None
+) -> RunResult:
+    """Run, or restart, the EOD for the current business date.
+
+    A restart should name the date it means to close. If the crash came just
+    after the date roll, that day is in fact finished and the bank is already on
+    the next one: with close_date every step is skipped, without it the restart
+    would close the new day as well.
+    """
     if conn.info.transaction_status != TransactionStatus.IDLE:
         # Inside an open transaction the commits below would only be savepoints.
         raise RuntimeError("run_eod needs a connection with no open transaction")
@@ -67,7 +79,9 @@ def run_eod(conn: psycopg.Connection, steps: Sequence[Step]) -> RunResult:
             row = conn.execute("SELECT today FROM business_date").fetchone()
         if row is None:
             raise RuntimeError("business_date is empty; load the bank data first")
-        business_date = row[0]
+        business_date = close_date or row[0]
+        if business_date != row[0] and not _all_done(conn, business_date, steps):
+            raise WrongBusinessDate(f"asked to close {business_date}, but the bank is on {row[0]}")
         return RunResult(business_date, [_run_step(conn, business_date, s) for s in steps])
     finally:
         # PostgreSQL drops the lock by itself if the connection is gone.
@@ -81,6 +95,15 @@ def _lock(conn: psycopg.Connection) -> None:
         row = conn.execute("SELECT pg_try_advisory_lock(%s)", (EOD_LOCK,)).fetchone()
     if not row[0]:
         raise EodAlreadyRunning("another EOD run is in progress")
+
+
+def _all_done(conn: psycopg.Connection, business_date: date, steps: Sequence[Step]) -> bool:
+    with conn.transaction():
+        done = conn.execute(
+            "SELECT step_name FROM eod_checkpoints WHERE business_date = %s AND status = 'DONE'",
+            (business_date,),
+        ).fetchall()
+    return {step.name for step in steps} <= {name for (name,) in done}
 
 
 def _run_step(conn: psycopg.Connection, business_date: date, step: Step) -> StepResult:
