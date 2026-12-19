@@ -96,7 +96,7 @@ def accrue_interest(conn: psycopg.Connection, business_date: date) -> int:
 
     Interest is earned on holidays too, but there is no EOD on those days. So
     Friday's run also writes Saturday and Sunday, on Friday's closing balance,
-    which cannot change before Monday opens.
+    which cannot change before the next working day opens.
 
     Dormant accounts keep earning; only closed ones do not. The balance and
     rate are stored with the accrual so the figure can be explained later.
@@ -112,7 +112,7 @@ def accrue_interest(conn: psycopg.Connection, business_date: date) -> int:
         WHERE a.status <> 'CLOSED' AND a.balance > 0 AND a.annual_rate > 0
         ON CONFLICT (account_no, accrual_date) DO NOTHING
         """,
-        (business_date, next_business_day(business_date)),
+        (business_date, _next_open_day(conn, business_date)),
     ).rowcount
 
 
@@ -133,8 +133,30 @@ def mark_dormant(conn: psycopg.Connection, business_date: date) -> int:
     ).rowcount
 
 
+def roll_date(conn: psycopg.Connection, business_date: date) -> int:
+    """Close the day and open the next working one (EOD to BOD).
+
+    The WHERE clause names the day being closed, so a repeat for the same day
+    changes nothing; "today + 1" without it would skip a day.
+    """
+    return conn.execute(
+        "UPDATE business_date SET today = %s WHERE today = %s",
+        (_next_open_day(conn, business_date), business_date),
+    ).rowcount
+
+
+def _next_open_day(conn: psycopg.Connection, business_date: date) -> date:
+    """Interest and the date roll both use this, so they agree on the closed days."""
+    rows = conn.execute(
+        "SELECT holiday_date FROM holidays WHERE holiday_date > %s", (business_date,)
+    )
+    return next_business_day(business_date, {day for (day,) in rows})
+
+
+# The date roll must stay last: after it, the day can no longer be worked on.
 STEPS = [
     Step("standing_instructions", sweep_standing_instructions),
     Step("interest_accrual", accrue_interest),
     Step("dormancy", mark_dormant),
+    Step("date_roll", roll_date),
 ]

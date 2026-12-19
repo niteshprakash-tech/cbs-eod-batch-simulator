@@ -9,6 +9,12 @@ CREATE TABLE business_date (
     today         date NOT NULL
 );
 
+-- Days the bank is closed, other than weekends.
+CREATE TABLE holidays (
+    holiday_date  date PRIMARY KEY,
+    name          text NOT NULL
+);
+
 CREATE TABLE accounts (
     account_no           bigint PRIMARY KEY,
     customer_name        text NOT NULL,

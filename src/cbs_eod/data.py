@@ -16,6 +16,16 @@ from cbs_eod.db import install_schema
 # A Friday, so the first date roll has to skip a weekend.
 START_DATE = date(2026, 1, 30)
 
+# A few fixed-date holidays, enough to exercise the calendar. A real bank loads
+# the full list for each state every year.
+HOLIDAYS = {
+    date(2026, 1, 26): "Republic Day",
+    date(2026, 8, 15): "Independence Day",
+    date(2026, 10, 2): "Gandhi Jayanti",
+    date(2026, 12, 25): "Christmas Day",
+    date(2027, 1, 26): "Republic Day",
+}
+
 FIRST_ACCOUNT_NO = 100001
 SAVINGS_RATE = Decimal("2.75")
 DORMANT_SHARE = 0.08
@@ -57,6 +67,7 @@ class StandingInstruction:
 @dataclass
 class BankData:
     business_date: date
+    holidays: dict[date, str] = field(default_factory=lambda: dict(HOLIDAYS))
     accounts: list[Account] = field(default_factory=list)
     transactions: list[Transaction] = field(default_factory=list)
     standing_instructions: list[StandingInstruction] = field(default_factory=list)
@@ -161,6 +172,9 @@ def load(conn: psycopg.Connection, data: BankData) -> None:
     with conn.transaction(), conn.cursor() as cur:
         install_schema(conn)
         cur.execute("INSERT INTO business_date (today) VALUES (%s)", (data.business_date,))
+        cur.executemany(
+            "INSERT INTO holidays (holiday_date, name) VALUES (%s, %s)", data.holidays.items()
+        )
         with cur.copy(
             "COPY accounts (account_no, customer_name, account_type, annual_rate, balance,"
             " status, opened_on, last_customer_txn_on) FROM STDIN"

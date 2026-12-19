@@ -13,7 +13,8 @@ Planned steps, in run order:
 2. Daily interest accrual (done) - after the sweeps, so interest is earned on
    the day's closing balance
 3. Dormancy marking (done) - no customer transaction for over two years
-4. EOD/BOD date roll
+4. EOD/BOD date roll (done) - to the next working day, skipping weekends and
+   the dates in the `holidays` table
 
 Every step is idempotent (running it again changes nothing) and recorded in a
 checkpoint table, so a restarted run continues from the step that failed. A
